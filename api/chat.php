@@ -156,7 +156,8 @@ function extractProductFilters($message) {
         'lắp','ráp','nên','chọn','loại','này','đó','thì','được','shop','triệu','dưới','trên','sale','giảm','khuyến','mãi',
         'toi','muon','tim','khong','nao','gi','minh','ban','mau','san','pham','hang','la','va','cua','mot',
         'nhung','cac','gia','bao','nhieu','hay','giup','voi','ve','nguoi','moi','choi','lap','rap','nen','chon','loai','shop',
-        'khoảng','đang','xin','chào','chao','hello','hi','ơi','ạ','nhé','cần','tư','vấn','tu','van','được','duoc','ở','o'];
+        'khoảng','đang','xin','chào','chao','hello','hi','ơi','ạ','nhé','cần','tư','vấn','tu','van','được','duoc','ở','o',
+        'gundam','mô','hình','tầm','mua','bán','giúp','đặt','đơn','hàng','sản','mẫu','loại','nào','có'];
     // Bỏ phần giá đã đọc ở trên để không biến "500k", "3tr" thành từ khoá
     $withoutPrice = preg_replace('/\d+(?:[.,]\d+)?\s*(triệu|trieu|tr|k)(?!\p{L})/u', ' ', $lower);
     $withoutPrice = preg_replace(PRICE_PLAIN_RE, ' ', $withoutPrice);
@@ -174,7 +175,7 @@ function extractProductFilters($message) {
 /**
  * RAG - truy vấn sản phẩm khớp với câu hỏi. Chỉ lấy sản phẩm đang bán (status = active).
  */
-function searchProductsForChat($conn, $message, $limit = 8) {
+function searchProductsForChat($conn, $message, $limit = 10) {
     $f = extractProductFilters($message);
     $where = ["p.status = 'active'"];
     $types = '';
@@ -198,39 +199,51 @@ function searchProductsForChat($conn, $message, $limit = 8) {
     if ($f['sale']) {
         $where[] = 'p.is_sale = 1';
     }
-    if (!empty($f['keywords'])) {
-        $likes = [];
-        foreach ($f['keywords'] as $kw) {
-            $likes[] = '(p.name LIKE ? OR p.series LIKE ?)';
-            $pattern = '%' . addcslashes($kw, '%_\\') . '%';
-            $types .= 'ss';
-            $params[] = $pattern;
-            $params[] = $pattern;
-        }
-        $where[] = '(' . implode(' OR ', $likes) . ')';
-    }
-
-    $hasFilter = !empty($f['grades']) || $f['min_price'] !== null || $f['max_price'] !== null
-        || $f['sale'] || !empty($f['keywords']);
-    if (!$hasFilter) {
+    $hasKeywords = !empty($f['keywords']);
+    $hasFilter = !empty($f['grades']) || $f['min_price'] !== null || $f['max_price'] !== null || $f['sale'];
+    if (!$hasFilter && !$hasKeywords) {
         // Câu hỏi chung chung: lấy sản phẩm nổi bật làm gợi ý mẫu
         $where[] = 'p.is_featured = 1';
     }
 
-    $sql = 'SELECT p.name, p.grade, p.series, p.scale, p.price, p.old_price, p.stock
+    // Lọc cứng theo phân khúc/giá/sale trong SQL; từ khoá được chấm điểm trong PHP
+    // để một từ chung không làm loại hết kết quả hoặc đẩy sản phẩm đúng ra khỏi giới hạn.
+    $sql = 'SELECT p.name, p.grade, p.series, p.scale, p.price, p.old_price, p.stock, p.is_featured
             FROM products p
             WHERE ' . implode(' AND ', $where) . '
-            ORDER BY p.is_featured DESC, p.id DESC
-            LIMIT ?';
-    $types .= 'i';
-    $params[] = $limit;
-
+            ORDER BY p.is_featured DESC, p.id DESC';
     $stmt = $conn->prepare($sql);
-    $stmt->bind_param($types, ...$params);
+    if ($types !== '') {
+        $stmt->bind_param($types, ...$params);
+    }
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
-    return $rows;
+
+    if (!$hasKeywords) {
+        return array_slice($rows, 0, $limit);
+    }
+
+    // Khớp tên được 2 điểm, khớp dòng phim được 1 điểm; chỉ giữ sản phẩm có điểm > 0
+    $scored = [];
+    foreach ($rows as $r) {
+        $score = 0;
+        foreach ($f['keywords'] as $kw) {
+            if (mb_stripos((string)$r['name'], $kw, 0, 'UTF-8') !== false) {
+                $score += 2;
+            } elseif (mb_stripos((string)$r['series'], $kw, 0, 'UTF-8') !== false) {
+                $score += 1;
+            }
+        }
+        if ($score > 0) {
+            $r['_score'] = $score;
+            $scored[] = $r;
+        }
+    }
+    usort($scored, function ($a, $b) {
+        return ($b['_score'] <=> $a['_score']) ?: ($b['is_featured'] <=> $a['is_featured']);
+    });
+    return array_slice($scored, 0, $limit);
 }
 
 function buildProductContext($products) {
