@@ -116,31 +116,61 @@ function localGundamReply($message) {
 const PRICE_PLAIN_RE = '/(\d{1,3}(?:[.,]\d{3})+|\d{4,})(?:\s*(?:đ|₫|vnd|vnđ|đồng))?(?!\p{L})/u';
 
 /**
- * RAG - bước retrieval: rút bộ lọc (phân khúc, khoảng giá, sale, từ khoá) từ câu hỏi.
+ * RAG - bước retrieval: rút bộ lọc từ câu hỏi (phân khúc, khoảng giá, sale, ý định, từ khoá).
  */
 function extractProductFilters($message) {
     $upper = mb_strtoupper($message, 'UTF-8');
     $lower = mb_strtolower($message, 'UTF-8');
-    $filters = ['grades' => [], 'min_price' => null, 'max_price' => null, 'sale' => false, 'keywords' => []];
+    $filters = ['grades' => [], 'min_price' => null, 'max_price' => null, 'sale' => false,
+        'sort' => null, 'keywords' => []];
 
     if (preg_match_all('/\b(MGEX|HG|RG|MG|PG|SD|EG)\b/u', $upper, $m)) {
         $filters['grades'] = array_values(array_unique($m[1]));
     }
 
-    // Giá: "2 triệu", "2tr", "500k"
-    $value = null;
-    if (preg_match('/(\d+(?:[.,]\d+)?)\s*(triệu|trieu|tr)(?!\p{L})/u', $lower, $p)) {
-        $value = (float)str_replace(',', '.', $p[1]) * 1000000;
-    } elseif (preg_match('/(\d+)\s*k(?!\p{L})/u', $lower, $p)) {
-        $value = (float)$p[1] * 1000;
-    } elseif (preg_match(PRICE_PLAIN_RE, $lower, $p)) {
-        // Số tiền viết đầy đủ: 300000, 300.000, 300.000đ
-        $value = (float)preg_replace('/[.,]/', '', $p[1]);
+    // Ý định của khách: người mới → HG/SD; cao cấp → MG/PG (chỉ khi khách chưa nêu phân khúc)
+    if (empty($filters['grades'])) {
+        if (preg_match('/người mới|nguoi moi|mới chơi|moi choi|mới bắt đầu|moi bat dau|lần đầu|lan dau/u', $lower)) {
+            $filters['grades'] = ['HG', 'SD'];
+        } elseif (preg_match('/cao cấp|cao cap|chuyên sâu|chuyen sau|hàng xịn|hang xin/u', $lower)) {
+            $filters['grades'] = ['MG', 'PG'];
+        }
     }
-    if ($value !== null) {
-        if (preg_match('/dưới|duoi|không quá|khong qua|tối đa|toi da|nhỏ hơn|nho hon|rẻ hơn|re hon/u', $lower)) {
+    if (preg_match('/rẻ|tiết kiệm|tiet kiem|giá thấp|gia thap/u', $lower)) {
+        $filters['sort'] = 'price_asc';
+    }
+
+    // Giá: đọc mọi số tiền trong câu (300000, 300.000, 2 triệu, 2tr, 500k)
+    $normalized = preg_replace('/(\d)\.(\d{3})(?!\d)/', '$1$2', $lower);
+    $amounts = [];
+    preg_match_all('/(\d+(?:[.,]\d+)?)\s*(triệu|trieu|tr|k)?(?:\s*(?:đ|₫|vnđ|vnd|đồng))?(?!\p{L})/u',
+        $normalized, $am, PREG_OFFSET_CAPTURE);
+    foreach ($am[0] as $idx => $whole) {
+        $num = (float)str_replace(',', '.', $am[1][$idx][0]);
+        $unit = $am[2][$idx][0];
+        if ($unit === 'triệu' || $unit === 'trieu' || $unit === 'tr') {
+            $value = $num * 1000000;
+        } elseif ($unit === 'k') {
+            $value = $num * 1000;
+        } else {
+            $value = $num >= 1000 ? $num : null; // số nhỏ (1/144, 78) không phải giá
+        }
+        if ($value !== null) {
+            $offset = $whole[1];
+            $amounts[] = ['value' => $value, 'offset' => $offset, 'end' => $offset + strlen($whole[0])];
+        }
+    }
+
+    if (count($amounts) >= 2
+        && preg_match('/đến|den|tới|toi|–|-/u', substr($normalized, $amounts[0]['end'], $amounts[1]['offset'] - $amounts[0]['end']))) {
+        // Khoảng giá: "từ 2 triệu đến 3 triệu"
+        $filters['min_price'] = min($amounts[0]['value'], $amounts[1]['value']);
+        $filters['max_price'] = max($amounts[0]['value'], $amounts[1]['value']);
+    } elseif (!empty($amounts)) {
+        $value = $amounts[0]['value'];
+        if (preg_match('/dưới|duoi|không quá|khong qua|tối đa|toi da|nhỏ hơn|nho hon|trở xuống|tro xuong/u', $lower)) {
             $filters['max_price'] = $value;
-        } elseif (preg_match('/trên|tren|từ|lớn hơn|lon hon/u', $lower)) {
+        } elseif (preg_match('/trên|tren|từ|tu |lớn hơn|lon hon|trở lên|tro len/u', $lower)) {
             $filters['min_price'] = $value;
         } else {
             // Không nói rõ chiều: coi là khoảng quanh mức giá đó
@@ -157,14 +187,16 @@ function extractProductFilters($message) {
         'toi','muon','tim','khong','nao','gi','minh','ban','mau','san','pham','hang','la','va','cua','mot',
         'nhung','cac','gia','bao','nhieu','hay','giup','voi','ve','nguoi','moi','choi','lap','rap','nen','chon','loai','shop',
         'khoảng','đang','xin','chào','chao','hello','hi','ơi','ạ','nhé','cần','tư','vấn','tu','van','được','duoc','ở','o',
-        'gundam','mô','hình','tầm','mua','bán','giúp','đặt','đơn','hàng','sản','mẫu','loại','nào','có'];
+        'gundam','mô','hình','tầm','mua','bán','giúp','đặt','đơn','hàng','sản','mẫu','loại','nào','có',
+        'đến','den','tới','toi','từ','trở','xuống','lên','len','rẻ','re','tiết','kiệm','tiet','kiem','cao','cấp','cap',
+        'xịn','xin','sâu','sau','sẵn','san','bắt','đầu','bat','dau','lần','lan','thấp','thap','giá'];
     // Bỏ phần giá đã đọc ở trên để không biến "500k", "3tr" thành từ khoá
-    $withoutPrice = preg_replace('/\d+(?:[.,]\d+)?\s*(triệu|trieu|tr|k)(?!\p{L})/u', ' ', $lower);
-    $withoutPrice = preg_replace(PRICE_PLAIN_RE, ' ', $withoutPrice);
+    $withoutPrice = preg_replace('/\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|k)(?!\p{L})|\d+\s*(?:đ|₫|vnđ|vnd|đồng)(?!\p{L})/u', ' ', $normalized);
     $clean = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $withoutPrice);
     $keywords = [];
     foreach (preg_split('/\s+/u', trim($clean)) as $w) {
-        if ($w === '' || mb_strlen($w) < 2 || in_array($w, $stop, true) || preg_match('/^\d+$/', $w)) continue;
+        // Bỏ từ quá ngắn, số 3 chữ số trở lên (144, 300000); giữ số 2 chữ số như "00"
+        if ($w === '' || mb_strlen($w) < 2 || in_array($w, $stop, true) || preg_match('/^\d{3,}$/', $w)) continue;
         if (in_array(mb_strtoupper($w, 'UTF-8'), ['MGEX','HG','RG','MG','PG','SD','EG'], true)) continue;
         $keywords[] = $w;
     }
@@ -199,19 +231,21 @@ function searchProductsForChat($conn, $message, $limit = 10) {
     if ($f['sale']) {
         $where[] = 'p.is_sale = 1';
     }
+
+    $hasStructural = !empty($f['grades']) || $f['min_price'] !== null || $f['max_price'] !== null
+        || $f['sale'] || $f['sort'] !== null;
     $hasKeywords = !empty($f['keywords']);
-    $hasFilter = !empty($f['grades']) || $f['min_price'] !== null || $f['max_price'] !== null || $f['sale'];
-    if (!$hasFilter && !$hasKeywords) {
+    if (!$hasStructural && !$hasKeywords) {
         // Câu hỏi chung chung: lấy sản phẩm nổi bật làm gợi ý mẫu
         $where[] = 'p.is_featured = 1';
     }
 
     // Lọc cứng theo phân khúc/giá/sale trong SQL; từ khoá được chấm điểm trong PHP
-    // để một từ chung không làm loại hết kết quả hoặc đẩy sản phẩm đúng ra khỏi giới hạn.
+    $order = $f['sort'] === 'price_asc' ? 'p.price ASC, p.id ASC' : 'p.is_featured DESC, p.id DESC';
     $sql = 'SELECT p.name, p.grade, p.series, p.scale, p.price, p.old_price, p.stock, p.is_featured
             FROM products p
             WHERE ' . implode(' AND ', $where) . '
-            ORDER BY p.is_featured DESC, p.id DESC';
+            ORDER BY ' . $order;
     $stmt = $conn->prepare($sql);
     if ($types !== '') {
         $stmt->bind_param($types, ...$params);
@@ -220,30 +254,70 @@ function searchProductsForChat($conn, $message, $limit = 10) {
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
 
-    if (!$hasKeywords) {
-        return array_slice($rows, 0, $limit);
-    }
-
-    // Khớp tên được 2 điểm, khớp dòng phim được 1 điểm; chỉ giữ sản phẩm có điểm > 0
-    $scored = [];
-    foreach ($rows as $r) {
-        $score = 0;
-        foreach ($f['keywords'] as $kw) {
-            if (mb_stripos((string)$r['name'], $kw, 0, 'UTF-8') !== false) {
-                $score += 2;
-            } elseif (mb_stripos((string)$r['series'], $kw, 0, 'UTF-8') !== false) {
-                $score += 1;
+    if ($hasKeywords) {
+        // Khớp tên được 2 điểm, khớp dòng phim được 1 điểm; chỉ giữ sản phẩm có điểm > 0
+        $scored = [];
+        foreach ($rows as $r) {
+            $score = 0;
+            foreach ($f['keywords'] as $kw) {
+                if (mb_stripos((string)$r['name'], $kw, 0, 'UTF-8') !== false) {
+                    $score += 2;
+                } elseif (mb_stripos((string)$r['series'], $kw, 0, 'UTF-8') !== false) {
+                    $score += 1;
+                }
+            }
+            if ($score > 0) {
+                $r['_score'] = $score;
+                $scored[] = $r;
             }
         }
-        if ($score > 0) {
-            $r['_score'] = $score;
-            $scored[] = $r;
+        if (!empty($scored)) {
+            usort($scored, function ($a, $b) {
+                return ($b['_score'] <=> $a['_score']) ?: ($b['is_featured'] <=> $a['is_featured']);
+            });
+            return array_slice($scored, 0, $limit);
+        }
+        // Từ khoá không khớp mẫu nào: nếu có bộ lọc cấu trúc thì bỏ từ khoá, còn không thì không có kết quả
+        if (!$hasStructural) {
+            return [];
         }
     }
-    usort($scored, function ($a, $b) {
-        return ($b['_score'] <=> $a['_score']) ?: ($b['is_featured'] <=> $a['is_featured']);
-    });
-    return array_slice($scored, 0, $limit);
+    return array_slice($rows, 0, $limit);
+}
+
+/**
+ * Tóm tắt cửa hàng (số mẫu theo phân khúc, khoảng giá, số mẫu sale) để bot hiểu phạm vi dữ liệu.
+ */
+function buildStoreSummary($conn) {
+    $r = $conn->query("SELECT COUNT(*) AS total, SUM(is_sale = 1) AS sale, MIN(price) AS pmin, MAX(price) AS pmax
+        FROM products WHERE status = 'active'")->fetch_assoc();
+    $grades = [];
+    $res = $conn->query("SELECT grade, COUNT(*) AS c FROM products WHERE status = 'active' GROUP BY grade ORDER BY grade");
+    while ($row = $res->fetch_assoc()) {
+        $grades[] = $row['grade'] . ': ' . $row['c'] . ' mẫu';
+    }
+    return 'Tổng quan cửa hàng: đang bán ' . (int)$r['total'] . ' mẫu (' . implode(', ', $grades) . '). '
+        . 'Giá từ ' . formatPrice($r['pmin']) . ' đến ' . formatPrice($r['pmax']) . '. '
+        . 'Đang sale: ' . (int)$r['sale'] . ' mẫu.';
+}
+
+/**
+ * Toàn bộ danh mục đang bán, đưa vào system prompt để bot thấy cả cửa hàng (giống phạm vi dữ liệu của admin AI).
+ */
+function buildCatalogContext($conn) {
+    $res = $conn->query("SELECT name, grade, series, scale, price, old_price, stock, is_sale
+        FROM products WHERE status = 'active' ORDER BY grade, price");
+    $lines = [];
+    while ($p = $res->fetch_assoc()) {
+        $price = formatPrice($p['price']);
+        if (!empty($p['old_price']) && (float)$p['old_price'] > (float)$p['price']) {
+            $price .= ' (giá gốc ' . formatPrice($p['old_price']) . ')';
+        }
+        $lines[] = sprintf('- %s | %s | %s | %s | %s | %s%s',
+            $p['name'], $p['grade'], $p['series'] ?: '-', $p['scale'] ?: '-', $price,
+            (int)$p['stock'] > 0 ? 'còn hàng' : 'hết hàng', $p['is_sale'] ? ' | sale' : '');
+    }
+    return implode("\n", $lines);
 }
 
 function buildProductContext($products) {
@@ -331,13 +405,21 @@ $payload = [
             'text' => $config['system_prompt']
                 . ' Neu lich su chat cho thay so thich, ngan sach, cap do lap rap cua khach, hay dua tren do de tu van lan tiep theo.'
                 . ' Chi neu ten san pham, gia va tinh trang ton kho co trong phan "Dữ liệu sản phẩm" cua tin nhan hien tai. '
-                . 'Neu phan do ghi la khong tim thay, noi ro la chua tim thay va goi y khach xem trang San pham hoac lien he shop. Tuyet doi khong bia san pham hay gia.'
+                . 'Neu phan do ghi la khong tim thay, noi ro la chua tim thay va goi y khach xem trang San pham hoac lien he shop. Tuyet doi khong bia san pham hay gia. '
+                . 'Khi phan "Dữ liệu sản phẩm" co nhieu mau phu hop cau hoi, hay liet ke DAY DU tung mau trong do (ten, gia, tinh trang), khong duoc chon loc hay bo sot mau nao. '
+                . 'Danh sach do chi la ket qua loc, khong phai toan bo san pham cua shop: khong dung cac cum "tat ca", "deu", "chi co", "duy nhat", "rat nhieu" de noi ve pham vi; chi noi "trong cac mau duoc tim thay". '
+                . 'Xung ho la "shop" hoac "minh", tuyet doi khong noi "chung ta". '
+                . 'Neu khach hoi loi khuyen chung (nguoi moi, ngan sach, dang cap, cach chon), hay tu van dua tren phan khuc va cac mau trong du lieu, giai thich ly do. '
+                . 'Chi noi "chua tim thay" khi khach hoi mot san pham cu the khong co trong du lieu. '
+                . 'Khi liet ke nhieu mau, dung danh sach danh so, moi mau mot dong. '
+                . 'Tong quan cua hang: ' . buildStoreSummary($conn)
+                . "\n\nDANH MUC DANG BAN (toan bo, dung de tra loi cau hoi tong quat, so sanh va goi y):\n" . buildCatalogContext($conn)
         ]]
     ],
     'contents' => $contents,
     'generationConfig' => [
-        'temperature' => 0.7,
-        'maxOutputTokens' => 1024,
+        'temperature' => 0.8,
+        'maxOutputTokens' => 2048,
     ]
 ];
 
