@@ -3,9 +3,14 @@ require_once __DIR__ . '/auth.php';
 $adminBasePath    = $basePath ?? '';
 $currentAdminPage = basename($_SERVER['SCRIPT_NAME'] ?? '');
 
-if (!function_exists('adminNavActive')) {
-    function adminNavActive($page, $currentAdminPage) {
-        return $page === $currentAdminPage ? ' active' : '';
+if (!function_exists('adminNavLink')) {
+    /**
+     * In một mục menu sidebar, tự đánh dấu active theo trang hiện tại.
+     */
+    function adminNavLink($href, $icon, $label, array $pages, $currentAdminPage, $extraClass = '') {
+        $active = in_array($currentAdminPage, $pages, true) ? ' active' : '';
+        echo '<a href="' . htmlspecialchars($href) . '" class="admin-nav-link' . $active . ($extraClass ? ' ' . $extraClass : '') . '">'
+            . '<i class="fas ' . $icon . '"></i><span>' . htmlspecialchars($label) . '</span></a>';
     }
 }
 
@@ -17,177 +22,95 @@ $posLabels = [
 ];
 $pos = $_SESSION['position'] ?? null;
 $displayRole = $posLabels[$pos] ?? ((($_SESSION['role'] ?? '') === 'admin') ? __('role_admin') : __('role_staff'));
+$adminUsername = $_SESSION['username'] ?? 'admin';
+$A = $adminBasePath . 'admin/';
 ?>
-<header class="site-header admin-navbar" style="overflow: visible !important;">
-    <div class="header-container admin-header-container" style="overflow: visible !important;">
-        <nav class="nav-main admin-nav-main">
-            <button type="button" class="nav-toggle" id="navToggle" aria-label="Menu">
-                <i class="fas fa-bars"></i>
-            </button>
-            <a href="<?php echo $adminBasePath; ?>index.php" class="logo-link admin-logo-link">
-                <img class="logo" src="<?php echo $adminBasePath; ?>assets/images/LOGO.jpg" alt="Gundam Store" width="90">
-            </a>
-            <ul class="nav-menu admin-site-menu" id="navMenu">
-            </ul>
-        </nav>
+<div class="admin-topbar">
+    <button type="button" class="admin-topbar-toggle" id="navToggle" aria-label="Menu">
+        <i class="fas fa-bars"></i>
+    </button>
+    <a href="<?php echo $A; ?>index.php" class="admin-topbar-brand">
+        <img src="<?php echo $adminBasePath; ?>assets/images/LOGO.jpg" alt="Gundam Store">
+        <span>Gundam Store</span>
+    </a>
+</div>
 
-        <div class="header-actions admin-header-actions" style="overflow: visible !important;">
+<aside class="admin-sidebar" id="navMenu">
+    <a href="<?php echo $A; ?>index.php" class="admin-brand">
+        <img src="<?php echo $adminBasePath; ?>assets/images/LOGO.jpg" alt="Gundam Store">
+        <span class="admin-brand-text">
+            <strong>Gundam Store</strong>
+            <small>Admin Panel</small>
+        </span>
+    </a>
+
+    <nav class="admin-nav">
+        <div class="admin-nav-group">
+            <span class="admin-nav-label">Tổng quan</span>
+            <?php adminNavLink($A . 'index.php', 'fa-chart-pie', __('dashboard'), ['index.php'], $currentAdminPage); ?>
+            <?php if (hasPermission('ai')): ?>
+                <?php adminNavLink($A . 'ai_strategy.php', 'fa-brain', 'AI chiến lược', ['ai_strategy.php'], $currentAdminPage, 'is-ai'); ?>
+            <?php endif; ?>
+        </div>
+
+        <?php if (hasPermission('products') || hasPermission('orders') || hasPermission('returns')): ?>
+        <div class="admin-nav-group">
+            <span class="admin-nav-label">Bán hàng</span>
+            <?php if (hasPermission('products')): ?>
+                <?php adminNavLink($A . 'models.php', 'fa-robot', __('products'), ['models.php', 'add_model.php', 'edit_model.php'], $currentAdminPage); ?>
+                <?php adminNavLink($A . 'categories.php', 'fa-tags', 'Danh mục', ['categories.php'], $currentAdminPage); ?>
+            <?php endif; ?>
+            <?php if (hasPermission('orders')): ?>
+                <?php adminNavLink($A . 'orders.php', 'fa-shopping-bag', __('orders'), ['orders.php', 'order_detail.php'], $currentAdminPage); ?>
+            <?php endif; ?>
+            <?php if (hasPermission('returns')): ?>
+                <?php adminNavLink($A . 'returns.php', 'fa-undo', __('returns'), ['returns.php'], $currentAdminPage); ?>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
+
+        <?php if (hasPermission('users') || isAdmin()): ?>
+        <div class="admin-nav-group">
+            <span class="admin-nav-label">Quản lý</span>
+            <?php if (hasPermission('users')): ?>
+                <?php adminNavLink($A . 'users.php', 'fa-users', __('users'), ['users.php', 'add_user.php', 'edit_user.php'], $currentAdminPage); ?>
+            <?php endif; ?>
+            <?php if (isAdmin()): ?>
+                <?php adminNavLink($A . 'coupons.php', 'fa-ticket-alt', __('coupons'), ['coupons.php'], $currentAdminPage); ?>
+                <?php adminNavLink($A . 'send_notification.php', 'fa-paper-plane', __('send_notif'), ['send_notification.php'], $currentAdminPage); ?>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
+
+        <?php if (hasPermission('orders') || isAdmin()): ?>
+        <div class="admin-nav-group">
+            <span class="admin-nav-label">Xuất Excel</span>
+            <?php if (hasPermission('orders')): ?>
+                <?php adminNavLink($A . 'export_excel.php?type=orders', 'fa-file-excel', __('export_orders'), [], $currentAdminPage, 'is-export'); ?>
+                <?php adminNavLink($A . 'export_excel.php?type=revenue', 'fa-chart-line', __('export_revenue'), [], $currentAdminPage, 'is-export'); ?>
+            <?php endif; ?>
+            <?php if (isAdmin()): ?>
+                <?php adminNavLink($A . 'export_excel.php?type=users', 'fa-user-friends', __('export_users'), [], $currentAdminPage, 'is-export'); ?>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
+    </nav>
+
+    <div class="admin-sidebar-footer">
+        <div class="admin-user">
+            <span class="admin-avatar"><?php echo htmlspecialchars(mb_strtoupper(mb_substr($adminUsername, 0, 1))); ?></span>
+            <span class="admin-user-text">
+                <strong><?php echo htmlspecialchars($adminUsername); ?></strong>
+                <small><?php echo htmlspecialchars($displayRole); ?></small>
+            </span>
+        </div>
+        <div class="admin-sidebar-actions">
             <button type="button" class="theme-toggle" title="<?php echo __('theme_toggle'); ?>" aria-label="<?php echo __('theme_toggle'); ?>">
                 <i class="fas fa-sun"></i>
             </button>
-
-            <span class="welcome-text admin-welcome">
-                <span style="font-size:0.75rem;color:var(--text-muted);"><?php echo $displayRole; ?></span>
-                <strong><?php echo htmlspecialchars($_SESSION['username'] ?? 'admin'); ?></strong>
-            </span>
-
-            <a href="<?php echo $adminBasePath; ?>admin/index.php" class="btn-header btn-admin<?php echo adminNavActive('index.php', $currentAdminPage); ?>">
-                <i class="fas fa-tachometer-alt"></i> <?php echo __('dashboard'); ?>
-            </a>
-
-            <?php if (hasPermission('products')): ?>
-            <a href="<?php echo $adminBasePath; ?>admin/models.php" class="btn-header<?php echo in_array($currentAdminPage, ['models.php','add_model.php','edit_model.php']) ? ' active' : ''; ?>">
-                <i class="fas fa-robot"></i> <?php echo __('products'); ?>
-            </a>
-            <a href="<?php echo $adminBasePath; ?>admin/categories.php" class="btn-header<?php echo in_array($currentAdminPage, ['categories.php']) ? ' active' : ''; ?>">
-                <i class="fas fa-tags"></i> Danh mục
-            </a>
-            <?php endif; ?>
-
-            <?php if (hasPermission('orders')): ?>
-            <a href="<?php echo $adminBasePath; ?>admin/orders.php" class="btn-header<?php echo in_array($currentAdminPage, ['orders.php','order_detail.php']) ? ' active' : ''; ?>">
-                <i class="fas fa-shopping-bag"></i> <?php echo __('orders'); ?>
-            </a>
-            <?php endif; ?>
-
-            <?php if (hasPermission('returns')): ?>
-            <a href="<?php echo $adminBasePath; ?>admin/returns.php" class="btn-header<?php echo in_array($currentAdminPage, ['returns.php']) ? ' active' : ''; ?>">
-                <i class="fas fa-undo"></i> <?php echo __('returns'); ?>
-            </a>
-            <?php endif; ?>
-
-            <?php if (hasPermission('users')): ?>
-            <a href="<?php echo $adminBasePath; ?>admin/users.php" class="btn-header<?php echo in_array($currentAdminPage, ['users.php','add_user.php','edit_user.php']) ? ' active' : ''; ?>">
-                <i class="fas fa-users"></i> <?php echo __('users'); ?>
-            </a>
-            <?php endif; ?>
-
-            <?php if (isAdmin()): ?>
-            <a href="<?php echo $adminBasePath; ?>admin/send_notification.php" class="btn-header<?php echo in_array($currentAdminPage, ['send_notification.php']) ? ' active' : ''; ?>">
-                <i class="fas fa-paper-plane"></i> <?php echo __('send_notif'); ?>
-            </a>
-            <?php endif; ?>
-
-            <?php if (isAdmin()): ?>
-            <a href="<?php echo $adminBasePath; ?>admin/coupons.php" class="btn-header<?php echo in_array($currentAdminPage, ['coupons.php']) ? ' active' : ''; ?>">
-                <i class="fas fa-ticket-alt"></i> <?php echo __('coupons'); ?>
-            </a>
-            <?php endif; ?>
-
-            <?php if (hasPermission('ai')): ?>
-            <a href="<?php echo $adminBasePath; ?>admin/ai_strategy.php" class="btn-header<?php echo in_array($currentAdminPage, ['ai_strategy.php']) ? ' active' : ''; ?>"
-               style="background:linear-gradient(135deg,rgba(31,95,255,0.3),rgba(125,167,255,0.2));border-color:rgba(31,95,255,0.5);">
-                <i class="fas fa-brain"></i> AI
-            </a>
-            <?php endif; ?>
-
-            <!-- EXPORT EXCEL DROPDOWN -->
-            <?php if (hasPermission('orders') || isAdmin()): ?>
-            <div class="export-dropdown-wrapper">
-                <button type="button" class="btn-header" id="exportBtnToggle" style="gap:5px;">
-                    <i class="fas fa-file-excel"></i> <i class="fas fa-chevron-down" style="font-size:0.65rem;"></i>
-                </button>
-                <div class="export-dropdown-content" id="exportMenuBox">
-                    <?php if (hasPermission('orders')): ?>
-                    <a href="<?php echo $adminBasePath; ?>admin/export_excel.php?type=orders" class="export-menu-item">
-                        <i class="fas fa-shopping-bag"></i> <?php echo __('export_orders'); ?>
-                    </a>
-                    <a href="<?php echo $adminBasePath; ?>admin/export_excel.php?type=revenue" class="export-menu-item">
-                        <i class="fas fa-chart-line"></i> <?php echo __('export_revenue'); ?>
-                    </a>
-                    <?php endif; ?>
-                    <?php if (isAdmin()): ?>
-                    <a href="<?php echo $adminBasePath; ?>admin/export_excel.php?type=users" class="export-menu-item">
-                        <i class="fas fa-users"></i> <?php echo __('export_users'); ?>
-                    </a>
-                    <?php endif; ?>
-                </div>
-            </div>
-            <?php endif; ?>
-
-            <a href="<?php echo $adminBasePath; ?>logout.php" class="btn-header btn-outline admin-logout" title="<?php echo __('logout'); ?>">
+            <a href="<?php echo $adminBasePath; ?>logout.php" class="admin-logout" title="<?php echo __('logout'); ?>">
                 <i class="fas fa-sign-out-alt"></i>
             </a>
         </div>
     </div>
-</header>
-
-<style>
-/* Style riêng cho Dropdown Export để chống đè Z-Index */
-.export-dropdown-wrapper {
-    position: relative !important;
-    display: inline-block !important;
-}
-
-.export-dropdown-content {
-    display: none;
-    position: absolute !important;
-    right: 0 !important;
-    top: calc(100% + 5px) !important;
-    background: #1e1e2d; /* Fallback màu tối nếu CSS var chưa load */
-    background: var(--bg-card, #1e1e2d);
-    border: 1px solid var(--border-color, #2b2b40);
-    border-radius: 8px;
-    box-shadow: 0 10px 25px rgba(0,0,0,0.5);
-    z-index: 999999 !important;
-    min-width: 190px;
-    padding: 6px 0;
-}
-
-.export-dropdown-content.show {
-    display: block !important;
-}
-
-.export-menu-item {
-    display: flex !important;
-    align-items: center !important;
-    gap: 10px !important;
-    padding: 10px 15px !important;
-    color: var(--text-main, #ffffff) !important;
-    text-decoration: none !important;
-    font-size: 0.85rem !important;
-    white-space: nowrap !important;
-    transition: background 0.2s;
-}
-
-.export-menu-item:hover {
-    background: rgba(31, 95, 255, 0.15) !important;
-    color: #7da7ff !important;
-}
-
-.export-menu-item i {
-    width: 16px;
-    text-align: center;
-    color: #28a745;
-}
-</style>
-
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    var btn = document.getElementById('exportBtnToggle');
-    var menu = document.getElementById('exportMenuBox');
-
-    if (btn && menu) {
-        btn.addEventListener('click', function(e) {
-            e.stopPropagation();
-            menu.classList.toggle('show');
-        });
-
-        document.addEventListener('click', function(e) {
-            if (!btn.contains(e.target) && !menu.contains(e.target)) {
-                menu.classList.remove('show');
-            }
-        });
-    }
-});
-</script>
+</aside>

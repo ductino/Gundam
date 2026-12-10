@@ -164,6 +164,7 @@ if (isset($_GET['action']) && $_GET['action'] == 'delete' && isset($_GET['id']))
     <title>Chỉnh sửa Model - Gundam Store</title>
     <link rel="stylesheet" href="../assets/style.css">
     <link rel="stylesheet" href="../assets/app.css">
+    <link rel="stylesheet" href="../assets/theme.css?v=<?php echo @filemtime(__DIR__ . "/../assets/theme.css"); ?>">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root {
@@ -253,7 +254,7 @@ if (isset($_GET['action']) && $_GET['action'] == 'delete' && isset($_GET['id']))
         
         /* Điều chỉnh vị trí container để không bị navbar che */
         .main-content {
-            padding-top: 120px;
+            padding-top: 0;
         }
         
         /* Form styles */

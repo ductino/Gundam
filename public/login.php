@@ -64,6 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </script>
     <?php include __DIR__ . '/../includes/lang_head.php'; ?>
     <link rel="stylesheet" href="<?php echo getAppBasePath(); ?>assets/app.css">
+    <link rel="stylesheet" href="<?php echo getAppBasePath(); ?>assets/theme.css?v=<?php echo @filemtime(__DIR__ . "/../assets/theme.css"); ?>">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body>

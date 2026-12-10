@@ -607,7 +607,8 @@ function __($key, ...$args) {
     $text = $GLOBALS['_translations'][$lang][$key]
         ?? $GLOBALS['_translations']['vi'][$key]
         ?? $key;
-    return $args ? sprintf($text, ...$args) : $text;
+    // Chuỗi dịch dùng định dạng sprintf: khi không có tham số vẫn phải đổi "%%" thành "%"
+    return $args ? sprintf($text, ...$args) : str_replace('%%', '%', $text);
 }
 
 initLang();

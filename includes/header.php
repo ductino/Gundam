@@ -26,6 +26,7 @@ if (isLoggedIn() && !isAdmin()) {
     <?php include __DIR__ . '/lang_head.php'; ?>
     <link rel="stylesheet" href="<?php echo $basePath; ?>assets/style.css">
     <link rel="stylesheet" href="<?php echo $basePath; ?>assets/app.css">
+    <link rel="stylesheet" href="<?php echo $basePath; ?>assets/theme.css?v=<?php echo @filemtime(__DIR__ . "/../assets/theme.css"); ?>">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="icon" type="image/x-icon" href="<?php echo $basePath; ?>assets/images/favicon.ico">
 </head>
