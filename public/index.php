@@ -11,7 +11,7 @@ include __DIR__ . '/../includes/header.php';
 <section class="hero-banner">
     <div class="hero-slider">
         <div class="hero-slide active">
-            <img src="<?php echo getAppBasePath(); ?>assets/images/Banner.jpg" alt="Gundam Banner">
+            <img src="<?php echo getAppBasePath(); ?>assets/images/banner_hero_1.jpg" alt="Gundam Banner">
             <div class="hero-content">
                 <h1 class="hero-title"><?php echo __('hero_title_1'); ?></h1>
                 <p class="hero-subtitle"><?php echo __('hero_subtitle_1'); ?></p>
@@ -19,7 +19,7 @@ include __DIR__ . '/../includes/header.php';
             </div>
         </div>
         <div class="hero-slide">
-            <img src="<?php echo getAppBasePath(); ?>assets/images/Banner2.jpg" alt="Gundam Collection">
+            <img src="<?php echo getAppBasePath(); ?>assets/images/banner_hero_2.jpg" alt="Gundam Collection">
             <div class="hero-content">
                 <h1 class="hero-title"><?php echo __('hero_title_2'); ?></h1>
                 <p class="hero-subtitle"><?php echo __('hero_subtitle_2'); ?></p>
