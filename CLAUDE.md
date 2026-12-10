@@ -8,12 +8,16 @@ Gundam Store HUMG: a Vietnamese e-commerce site for Gunpla models, written in pl
 
 ## Commands
 
-There is no test suite, linter config or build. Useful commands (Git Bash paths):
+There is no unit test suite or build step. The only automated test is a curl-based smoke test. Useful commands (Git Bash paths):
 
 ```bash
 # Syntax-check one file / all PHP files
 /c/xampp/php/php.exe -l public/checkout.php
 find . -name '*.php' -exec /c/xampp/php/php.exe -l {} \; | grep -v '^No syntax errors'
+
+# Smoke test (same as CI): start the built-in server, then hit the main pages/APIs
+/c/xampp/php/php.exe -d display_errors=1 -d error_reporting=E_ALL -S 127.0.0.1:8765 -t . &
+bash .github/scripts/smoke.sh http://127.0.0.1:8765
 
 # Import the schema + data dump (database: gundam_store)
 /c/xampp/mysql/bin/mysql.exe -u root gundam_store < a.sql
@@ -26,6 +30,20 @@ find . -name '*.php' -exec /c/xampp/php/php.exe -l {} \; | grep -v '^No syntax e
 ```
 
 `diagram.txt` is a DBML description of the schema. `a.sql` (MySQL 8 dump) is the authoritative one.
+
+## CI/CD
+
+`.github/workflows/ci-cd.yml` runs three jobs on every push or PR to `main`:
+
+1. **lint:** `php -l` on every file, on PHP 8.1, 8.2 and 8.3.
+2. **smoke:** MySQL 8 service plus an `a.sql` import, then `php -S` with `display_errors=1`, then `.github/scripts/smoke.sh`.
+   - The smoke test fails on a wrong HTTP code or on any PHP `Warning`/`Notice`/`Deprecated`/`Fatal` printed into the HTML.
+   - When you add a page, add a `check` line to `smoke.sh`.
+   - The built-in server ignores `.htaccess`, so `smoke.sh` uses real file paths such as `public/product/list.php`, not the clean URLs.
+3. **deploy:** FTP upload with `SamKirkland/FTP-Deploy-Action`. It runs only on pushes to `main`, after lint and smoke pass.
+   - Secrets: `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD`. Optional variables: `FTP_PROTOCOL` (default `ftps`), `FTP_PORT`, `FTP_SERVER_DIR` (default `./public_html/`). Without the secrets the job is skipped with a warning.
+   - `a.sql`, the seed scripts, docs and `.github/` are excluded from the upload. Keep it that way: a SQL dump inside the web root can be downloaded by anyone.
+   - `.env` is never deployed. It must be created by hand on the host.
 
 ## Configuration
 

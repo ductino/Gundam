@@ -1,0 +1,138 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: PHP lint (${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.2', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          tools: none
+          coverage: none
+
+      - name: Kiểm tra cú pháp toàn bộ file PHP
+        run: |
+          errors=0; count=0
+          while IFS= read -r -d '' f; do
+            count=$((count + 1))
+            out=$(php -l "$f" 2>&1) || { echo "$out"; errors=$((errors + 1)); }
+          done < <(find . -name '*.php' -not -path './vendor/*' -print0)
+          echo "Đã kiểm tra $count file, $errors file lỗi."
+          [ "$errors" -eq 0 ]
+
+  smoke:
+    name: Smoke test (PHP 8.3 + MySQL 8)
+    runs-on: ubuntu-latest
+    needs: lint
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: gundam_store
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_NAME: gundam_store
+      DB_USER: root
+      DB_PASS: root
+      GEMINI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, curl, mbstring
+          coverage: none
+
+      - name: Import CSDL từ a.sql
+        run: mysql -h 127.0.0.1 -uroot -proot --default-character-set=utf8mb4 gundam_store < a.sql
+
+      - name: Chạy PHP built-in server
+        run: |
+          php -d display_errors=1 -d error_reporting=E_ALL -S 127.0.0.1:8000 -t . > php-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://127.0.0.1:8000/public/login.php && exit 0
+            sleep 1
+          done
+          echo "Server không khởi động được"; cat php-server.log; exit 1
+
+      - name: Smoke test
+        run: bash .github/scripts/smoke.sh http://127.0.0.1:8000
+
+      - name: Log server khi lỗi
+        if: failure()
+        run: cat php-server.log
+
+  deploy:
+    name: Deploy FTP
+    runs-on: ubuntu-latest
+    needs: [lint, smoke]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Kiểm tra đã cấu hình FTP secrets chưa
+        id: cfg
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          if [ -z "$FTP_SERVER" ] || [ -z "$FTP_USERNAME" ] || [ -z "$FTP_PASSWORD" ]; then
+            echo "::warning::Chưa cấu hình FTP_SERVER / FTP_USERNAME / FTP_PASSWORD trong GitHub Secrets - bỏ qua bước deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'true'
+
+      - name: Upload lên hosting qua FTP
+        if: steps.cfg.outputs.ready == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: ${{ vars.FTP_PORT || 21 }}
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          server-dir: ${{ vars.FTP_SERVER_DIR || './public_html/' }}
+          # Chỉ upload code chạy web. Không đẩy dump CSDL, script seed, tài liệu, file cấu hình CI.
+          # .env KHÔNG nằm trong repo: tạo thủ công trên hosting.
+          exclude: |
+            **/.git*
+            **/.git*/**
+            .github/**
+            a.sql
+            diagram.txt
+            seed_more_data.php
+            tmp_schema_check.php
+            CLAUDE.md
+            **/*.docx
+            **/*.md
