@@ -14,7 +14,7 @@
         <div class="footer-col">
             <h4><?php echo __('footer_contact'); ?></h4>
             <p><i class="fas fa-map-marker-alt"></i> Trường ĐH Mỏ - Địa chất</p>
-            <p><i class="fas fa-phone"></i> 0969 946 335</p>
+            <p><i class="fas fa-phone"></i> 0889 027 115</p>
             <p><i class="fas fa-envelope"></i> gundamstore@humg.vn</p>
         </div>
     </div>

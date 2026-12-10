@@ -113,6 +113,143 @@ function localGundamReply($message) {
     return 'Minh la tro ly tu van cua Gundam Store HUMG. Ban co the hoi minh ve cach chon HG/RG/MG/PG, san pham cho nguoi moi, giao hang, thanh toan hoac cac mau dang sale.';
 }
 
+const PRICE_PLAIN_RE = '/(\d{1,3}(?:[.,]\d{3})+|\d{4,})(?:\s*(?:đ|₫|vnd|vnđ|đồng))?(?!\p{L})/u';
+
+/**
+ * RAG - bước retrieval: rút bộ lọc (phân khúc, khoảng giá, sale, từ khoá) từ câu hỏi.
+ */
+function extractProductFilters($message) {
+    $upper = mb_strtoupper($message, 'UTF-8');
+    $lower = mb_strtolower($message, 'UTF-8');
+    $filters = ['grades' => [], 'min_price' => null, 'max_price' => null, 'sale' => false, 'keywords' => []];
+
+    if (preg_match_all('/\b(MGEX|HG|RG|MG|PG|SD|EG)\b/u', $upper, $m)) {
+        $filters['grades'] = array_values(array_unique($m[1]));
+    }
+
+    // Giá: "2 triệu", "2tr", "500k"
+    $value = null;
+    if (preg_match('/(\d+(?:[.,]\d+)?)\s*(triệu|trieu|tr)(?!\p{L})/u', $lower, $p)) {
+        $value = (float)str_replace(',', '.', $p[1]) * 1000000;
+    } elseif (preg_match('/(\d+)\s*k(?!\p{L})/u', $lower, $p)) {
+        $value = (float)$p[1] * 1000;
+    } elseif (preg_match(PRICE_PLAIN_RE, $lower, $p)) {
+        // Số tiền viết đầy đủ: 300000, 300.000, 300.000đ
+        $value = (float)preg_replace('/[.,]/', '', $p[1]);
+    }
+    if ($value !== null) {
+        if (preg_match('/dưới|duoi|không quá|khong qua|tối đa|toi da|nhỏ hơn|nho hon|rẻ hơn|re hon/u', $lower)) {
+            $filters['max_price'] = $value;
+        } elseif (preg_match('/trên|tren|từ|lớn hơn|lon hon/u', $lower)) {
+            $filters['min_price'] = $value;
+        } else {
+            // Không nói rõ chiều: coi là khoảng quanh mức giá đó
+            $filters['min_price'] = $value * 0.8;
+            $filters['max_price'] = $value * 1.2;
+        }
+    }
+
+    $filters['sale'] = (bool)preg_match('/sale|giảm giá|giam gia|khuyến mãi|khuyen mai|đang giảm/u', $lower);
+
+    $stop = ['tôi','muốn','mua','tìm','có','không','nào','gì','cho','mình','bạn','mẫu','sản','phẩm','hàng',
+        'là','và','của','một','những','các','giá','bao','nhiêu','hay','giúp','với','về','người','mới','chơi',
+        'lắp','ráp','nên','chọn','loại','này','đó','thì','được','shop','triệu','dưới','trên','sale','giảm','khuyến','mãi',
+        'toi','muon','tim','khong','nao','gi','minh','ban','mau','san','pham','hang','la','va','cua','mot',
+        'nhung','cac','gia','bao','nhieu','hay','giup','voi','ve','nguoi','moi','choi','lap','rap','nen','chon','loai','shop',
+        'khoảng','đang','xin','chào','chao','hello','hi','ơi','ạ','nhé','cần','tư','vấn','tu','van','được','duoc','ở','o'];
+    // Bỏ phần giá đã đọc ở trên để không biến "500k", "3tr" thành từ khoá
+    $withoutPrice = preg_replace('/\d+(?:[.,]\d+)?\s*(triệu|trieu|tr|k)(?!\p{L})/u', ' ', $lower);
+    $withoutPrice = preg_replace(PRICE_PLAIN_RE, ' ', $withoutPrice);
+    $clean = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $withoutPrice);
+    $keywords = [];
+    foreach (preg_split('/\s+/u', trim($clean)) as $w) {
+        if ($w === '' || mb_strlen($w) < 2 || in_array($w, $stop, true) || preg_match('/^\d+$/', $w)) continue;
+        if (in_array(mb_strtoupper($w, 'UTF-8'), ['MGEX','HG','RG','MG','PG','SD','EG'], true)) continue;
+        $keywords[] = $w;
+    }
+    $filters['keywords'] = array_slice(array_values(array_unique($keywords)), 0, 5);
+    return $filters;
+}
+
+/**
+ * RAG - truy vấn sản phẩm khớp với câu hỏi. Chỉ lấy sản phẩm đang bán (status = active).
+ */
+function searchProductsForChat($conn, $message, $limit = 8) {
+    $f = extractProductFilters($message);
+    $where = ["p.status = 'active'"];
+    $types = '';
+    $params = [];
+
+    if (!empty($f['grades'])) {
+        $where[] = 'p.grade IN (' . implode(',', array_fill(0, count($f['grades']), '?')) . ')';
+        $types .= str_repeat('s', count($f['grades']));
+        $params = array_merge($params, $f['grades']);
+    }
+    if ($f['min_price'] !== null) {
+        $where[] = 'p.price >= ?';
+        $types .= 'd';
+        $params[] = $f['min_price'];
+    }
+    if ($f['max_price'] !== null) {
+        $where[] = 'p.price <= ?';
+        $types .= 'd';
+        $params[] = $f['max_price'];
+    }
+    if ($f['sale']) {
+        $where[] = 'p.is_sale = 1';
+    }
+    if (!empty($f['keywords'])) {
+        $likes = [];
+        foreach ($f['keywords'] as $kw) {
+            $likes[] = '(p.name LIKE ? OR p.series LIKE ?)';
+            $pattern = '%' . addcslashes($kw, '%_\\') . '%';
+            $types .= 'ss';
+            $params[] = $pattern;
+            $params[] = $pattern;
+        }
+        $where[] = '(' . implode(' OR ', $likes) . ')';
+    }
+
+    $hasFilter = !empty($f['grades']) || $f['min_price'] !== null || $f['max_price'] !== null
+        || $f['sale'] || !empty($f['keywords']);
+    if (!$hasFilter) {
+        // Câu hỏi chung chung: lấy sản phẩm nổi bật làm gợi ý mẫu
+        $where[] = 'p.is_featured = 1';
+    }
+
+    $sql = 'SELECT p.name, p.grade, p.series, p.scale, p.price, p.old_price, p.stock
+            FROM products p
+            WHERE ' . implode(' AND ', $where) . '
+            ORDER BY p.is_featured DESC, p.id DESC
+            LIMIT ?';
+    $types .= 'i';
+    $params[] = $limit;
+
+    $stmt = $conn->prepare($sql);
+    $stmt->bind_param($types, ...$params);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    return $rows;
+}
+
+function buildProductContext($products) {
+    if (empty($products)) {
+        return 'Không tìm thấy sản phẩm nào khớp yêu cầu trong cơ sở dữ liệu của cửa hàng.';
+    }
+    $lines = [];
+    foreach ($products as $p) {
+        $price = formatPrice($p['price']);
+        if (!empty($p['old_price']) && (float)$p['old_price'] > (float)$p['price']) {
+            $price .= ' (giá gốc ' . formatPrice($p['old_price']) . ')';
+        }
+        $stock = (int)$p['stock'] > 0 ? 'còn hàng' : 'hết hàng';
+        $lines[] = sprintf('- %s | %s | %s | %s | %s | %s',
+            $p['name'], $p['grade'], $p['series'] ?: '-', $p['scale'] ?: '-', $price, $stock);
+    }
+    return implode("\n", $lines);
+}
+
 ensureChatTables($conn);
 $userId = isLoggedIn() ? (int)getUserId() : null;
 $sessionId = $userId ? getOrCreateChatSession($conn, $userId) : null;
@@ -167,9 +304,12 @@ foreach ($history as $item) {
         'parts' => [['text' => $item['message']]]
     ];
 }
+// RAG: đưa dữ liệu sản phẩm thật vào lượt hỏi hiện tại (không lưu vào lịch sử chat)
+$productContext = buildProductContext(searchProductsForChat($conn, $message));
 $contents[] = [
     'role' => 'user',
-    'parts' => [['text' => $message]]
+    'parts' => [['text' => "Dữ liệu sản phẩm từ cơ sở dữ liệu cửa hàng (nguồn duy nhất để nêu tên, giá, tồn kho):\n"
+        . $productContext . "\n\nCâu hỏi của khách: " . $message]]
 ];
 
 $payload = [
@@ -177,12 +317,14 @@ $payload = [
         'parts' => [[
             'text' => $config['system_prompt']
                 . ' Neu lich su chat cho thay so thich, ngan sach, cap do lap rap cua khach, hay dua tren do de tu van lan tiep theo.'
+                . ' Chi neu ten san pham, gia va tinh trang ton kho co trong phan "Dữ liệu sản phẩm" cua tin nhan hien tai. '
+                . 'Neu phan do ghi la khong tim thay, noi ro la chua tim thay va goi y khach xem trang San pham hoac lien he shop. Tuyet doi khong bia san pham hay gia.'
         ]]
     ],
     'contents' => $contents,
     'generationConfig' => [
         'temperature' => 0.7,
-        'maxOutputTokens' => 512,
+        'maxOutputTokens' => 1024,
     ]
 ];
 

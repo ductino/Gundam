@@ -367,9 +367,23 @@ function geminiGenerate($apiKey, array $models, array $body, $timeout = 30, $ret
             }
 
             $data = json_decode($response, true);
-            $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
-            if ($httpCode === 200 && $text !== null && trim($text) !== '') {
-                return ['ok' => true, 'text' => trim($text), 'error' => null, 'model' => $model];
+            $candidate = $data['candidates'][0] ?? [];
+            // Ghép mọi phần văn bản (bỏ phần "thought" nội bộ) thay vì chỉ lấy phần đầu tiên
+            $text = '';
+            foreach ($candidate['content']['parts'] ?? [] as $part) {
+                if (empty($part['thought']) && isset($part['text'])) {
+                    $text .= $part['text'];
+                }
+            }
+            $finish = $candidate['finishReason'] ?? null;
+            if ($httpCode === 200 && trim($text) !== '') {
+                if ($finish === null || $finish === 'STOP') {
+                    return ['ok' => true, 'text' => trim($text), 'error' => null, 'model' => $model];
+                }
+                // Bị cắt (vd MAX_TOKENS): không trả về câu dở dang, thử model khác
+                error_log("Gemini $model finishReason=$finish");
+                $lastError = "Câu trả lời không hoàn chỉnh ($finish)";
+                break;
             }
 
             $lastError = $data['error']['message'] ?? "HTTP $httpCode";
