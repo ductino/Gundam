@@ -466,3 +466,77 @@ UNLOCK TABLES;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 -- Dump completed on 2026-08-03 21:21:08
+
+--
+-- Sản phẩm bổ sung (2026-12-10). Chạy lại nhiều lần an toàn: cập nhật theo slug.
+--
+SET NAMES utf8mb4;
+INSERT INTO `products` (`name`, `slug`, `price`, `old_price`, `category_id`, `image`, `description`, `grade`, `series`, `scale`, `stock`, `is_featured`, `is_sale`, `status`) VALUES
+('HG 1/144 Infinite Justice Gundam', 'hg-1-144-infinite-justice-gundam', 650000.00, 750000.00, 1, 'infinite_justice_hg.jpeg',
+ 'Mobile suit của Athrun Zala trong Gundam Seed Destiny với bộ cánh Fatum-01 tách rời và tông đỏ hồng đặc trưng. Phù hợp người đã lắp vài bộ HG muốn thử mẫu nhiều chi tiết vũ khí.',
+ 'HG', 'Gundam Seed Destiny', '1/144', 15, 1, 1, 'active'),
+('HG 1/144 Gundam Barbatos Lupus', 'hg-1-144-gundam-barbatos-lupus', 450000.00, NULL, 1, 'Gundam Barbatos Lupus.webp',
+ 'Dạng nâng cấp của Barbatos trong Iron-Blooded Orphans, kèm chùy lớn và kiếm. Khung xương linh hoạt, tạo dáng chiến đấu mạnh mẽ.',
+ 'HG', 'Iron-Blooded Orphans', '1/144', 20, 0, 0, 'active'),
+('HG 1/144 Gundam Bael', 'hg-1-144-gundam-bael', 420000.00, NULL, 1, 'bael_mg.jpg',
+ 'Gundam Bael - mobile suit huyền thoại trong Iron-Blooded Orphans với tông trắng xanh thanh lịch và cặp kiếm Bael Sword.',
+ 'HG', 'Iron-Blooded Orphans', '1/144', 12, 0, 0, 'active'),
+('HG 1/144 Gundam Calibarn', 'hg-1-144-gundam-calibarn', 590000.00, NULL, 1, 'calibarn_hg.jpg',
+ 'Gundam Calibarn trong The Witch from Mercury, thiết kế trắng xám với súng Variable Rod Rifle dài. Mẫu HG đời mới, lắp nhanh và đẹp ngay khi chưa sơn.',
+ 'HG', 'The Witch from Mercury', '1/144', 18, 1, 0, 'active'),
+('HG 1/144 Gundam Pharact', 'hg-1-144-gundam-pharact', 450000.00, 520000.00, 1, 'pharact_hg.jpg',
+ 'Gundam Pharact trong The Witch from Mercury với tông đen tím và súng bắn tỉa Beam Alcs. Lựa chọn tốt cho người mới bắt đầu.',
+ 'HG', 'The Witch from Mercury', '1/144', 22, 0, 1, 'active'),
+('HG 1/144 Gundam Heavyarms', 'hg-1-144-gundam-heavyarms', 480000.00, NULL, 1, 'heavyarms_hg.jpg',
+ 'Gundam Heavyarms trong Gundam Wing, mobile suit hỏa lực nặng với súng gatling và các khoang tên lửa.',
+ 'HG', 'Gundam Wing', '1/144', 10, 0, 0, 'active'),
+('RG 1/144 Force Impulse Gundam', 'rg-1-144-force-impulse-gundam', 990000.00, 1150000.00, 1, 'impulse_rg.jpg',
+ 'Force Impulse Gundam trong Gundam Seed Destiny, dòng Real Grade với khung trong chi tiết và Force Silhouette có thể tháo lắp.',
+ 'RG', 'Gundam Seed Destiny', '1/144', 9, 1, 1, 'active'),
+('RG 1/144 Gundam Mk-II (Titans)', 'rg-1-144-gundam-mk-ii-titans', 850000.00, NULL, 1, 'mk2_titans_rg.jpg',
+ 'Gundam Mk-II phiên bản Titans tông xanh đen trong Zeta Gundam (Universal Century). Mẫu RG kinh điển với khung xương chuyển động tốt.',
+ 'RG', 'Universal Century', '1/144', 7, 0, 0, 'active'),
+('SD Gundam Barbatos', 'sd-gundam-barbatos', 220000.00, NULL, 1, 'sd_barbatos.jpg',
+ 'Barbatos phiên bản SD dáng chibi, lắp ráp nhanh, phù hợp trẻ em và người mới làm quen với Gunpla.',
+ 'SD', 'Iron-Blooded Orphans', NULL, 30, 0, 0, 'active'),
+('SD Gundam Exia (Dark)', 'sd-gundam-exia-dark', 280000.00, NULL, 1, 'sd_exia_dark.jpg',
+ 'Exia phiên bản SD tông đen bạc với giáp gai nổi bật, thích hợp trưng bày cạnh các mẫu SD khác.',
+ 'SD', 'Mobile Suit Gundam 00', NULL, 16, 0, 0, 'active')
+ON DUPLICATE KEY UPDATE
+  `name` = VALUES(`name`), `price` = VALUES(`price`), `old_price` = VALUES(`old_price`),
+  `category_id` = VALUES(`category_id`), `image` = VALUES(`image`), `description` = VALUES(`description`),
+  `grade` = VALUES(`grade`), `series` = VALUES(`series`), `scale` = VALUES(`scale`),
+  `is_featured` = VALUES(`is_featured`), `is_sale` = VALUES(`is_sale`), `status` = VALUES(`status`);
+
+--
+-- Sửa dữ liệu sản phẩm (2026-12-10). Chạy lại nhiều lần an toàn.
+-- 1) Viết lại mô tả bị lỗi mã hoá (ký tự tiếng Việt thành '?')
+-- 2) Sửa phân khúc / series / tỉ lệ sai cho các sản phẩm thêm sau
+--
+SET NAMES utf8mb4;
+
+UPDATE `products` SET `description` = 'Mô hình Gundam RX-78-2 phiên bản High Grade với chi tiết lắp ráp đẹp mắt, màu sắc trung thành với nguyên tác. Mẫu kinh điển phù hợp cho người mới bắt đầu sưu tầm Gunpla.' WHERE `slug` = 'rx-78-2-gundam';
+UPDATE `products` SET `description` = 'Phiên bản Zaku II màu xanh lá quen thuộc của quân Zeon, nổi bật với đường nét cứng cáp và súng máy Zaku Machine Gun. Dễ lắp, dễ tạo dáng.' WHERE `slug` = 'zaku-ii-green';
+UPDATE `products` SET `description` = 'Gundam Exia là lựa chọn hoàn hảo cho fan Gundam 00 với thiết kế đơn giản, nhanh nhẹn và bộ kiếm GN Sword đặc trưng.' WHERE `slug` = 'gundam-exia';
+UPDATE `products` SET `description` = 'Mô hình 00 Raiser Real Grade mang đến độ chi tiết cao và cấu trúc lắp ráp phức tạp, kết hợp 00 Gundam với O Raiser thành một khối hoàn chỉnh.' WHERE `slug` = '00-raiser';
+UPDATE `products` SET `description` = 'Strike Freedom Gundam là mẫu nổi bật của Cosmic Era với đôi cánh DRAGOON mạ vàng và khung xương linh hoạt, tạo dáng bay rất ấn tượng.' WHERE `slug` = 'strike-freedom-gundam';
+UPDATE `products` SET `description` = 'Nu Gundam Real Grade thể hiện sự mạnh mẽ và đổi mới trong thiết kế, kèm bộ Fin Funnel có thể gắn trên lưng hoặc bày dạng tấn công.' WHERE `slug` = 'nu-gundam';
+UPDATE `products` SET `description` = 'Mô hình Unicorn Gundam Master Grade có cấu trúc chắc chắn và chi tiết bên trong phong phú, có thể chuyển từ Unicorn Mode sang Destroy Mode.' WHERE `slug` = 'unicorn-gundam';
+UPDATE `products` SET `description` = 'Sazabi Ver.Ka là một trong những mẫu Gunpla đẳng cấp với kiểu dáng hầm hố, lớp giáp đỏ dày và nhiều chi tiết cơ khí bên trong.' WHERE `slug` = 'sazabi-ver-ka';
+UPDATE `products` SET `description` = 'Astray Blue Frame Perfect Grade kích thước lớn, đậm chất chiến binh với cấu trúc khung trong chi tiết và nhiều vũ khí đi kèm.' WHERE `slug` = 'astray-blue-frame';
+UPDATE `products` SET `description` = 'Astray Red Frame Master Grade mang đến cảm giác nhanh nhẹn và mạnh mẽ, kèm thanh kiếm Gerbera Straight đặc trưng.' WHERE `slug` = 'astray-red-frame';
+UPDATE `products` SET `description` = 'Dynames với thiết kế cơ động và màu sắc tối giản, kèm súng bắn tỉa GN Sniper Rifle, phù hợp cho những ai yêu thích mobile suit tầm xa.' WHERE `slug` = 'dynames';
+UPDATE `products` SET `description` = 'Kyrios Master Grade sở hữu đường nét tinh tế và cấu trúc lắp ráp đẹp, có thể biến hình sang dạng máy bay.' WHERE `slug` = 'kyrios';
+
+UPDATE `products` SET `grade` = 'HG', `series` = 'Universal Century',      `scale` = '1/144' WHERE `slug` = 'hg-1-144-char-zaku-ii-red';
+UPDATE `products` SET `grade` = 'HG', `series` = 'The Witch from Mercury', `scale` = '1/144' WHERE `slug` = 'hg-1-144-gundam-lfrith-ur';
+UPDATE `products` SET `grade` = 'HG', `series` = 'Universal Century',      `scale` = '1/144' WHERE `slug` = 'hguc-1-144-nightingale';
+UPDATE `products` SET `grade` = 'RG', `series` = 'Universal Century',      `scale` = '1/144' WHERE `slug` = 'rg-1-144-crossbone-gundam-x1';
+UPDATE `products` SET `grade` = 'RG', `series` = 'Gundam Wing',            `scale` = '1/144' WHERE `slug` = 'rg-1-144-gundam-epyon';
+UPDATE `products` SET `grade` = 'MG', `series` = 'Universal Century',      `scale` = '1/100' WHERE `slug` = 'mg-1-100-gouf-custom';
+UPDATE `products` SET `grade` = 'MG', `series` = 'Universal Century',      `scale` = '1/100' WHERE `slug` = 'mg-1-100-sazabi-ver-ka';
+UPDATE `products` SET `grade` = 'MG', `series` = 'Mobile Suit Gundam 00',  `scale` = '1/100' WHERE `slug` = 'mg-1-100-gundam-virtue';
+UPDATE `products` SET `grade` = 'PG', `series` = 'Universal Century',      `scale` = '1/60'  WHERE `slug` = 'pg-unleashed-1-60-rx-78-2-gundam';
+UPDATE `products` SET `grade` = 'PG', `series` = 'Gundam Seed Destiny',    `scale` = '1/60'  WHERE `slug` = 'pg-1-60-strike-freedom-gundam';
+UPDATE `products` SET `grade` = 'SD', `series` = 'Universal Century',      `scale` = NULL    WHERE `slug` = 'sd-ex-standard-unicorn-gundam';
+UPDATE `products` SET `grade` = 'SD', `series` = 'SD Gundam',              `scale` = NULL    WHERE `slug` = 'sd-bb-senshi-knight-unicorn-gundam';
