@@ -92,7 +92,7 @@ Table orders {
   subtotal decimal(12,2) [default: 0.00]
   shipping_fee decimal(12,2) [default: 0.00]
   total decimal(12,2) [default: 0.00]
-  payment_method varchar(20) [default: 'cod'] // cod, vnpay, momo
+  payment_method varchar(20) [default: 'cod'] // cod, bank_transfer
   status varchar(20) [default: 'pending']      // pending, processing, shipped, completed, cancelled
   created_at timestamp [default: `CURRENT_TIMESTAMP`]
   updated_at timestamp [default: `CURRENT_TIMESTAMP`]
